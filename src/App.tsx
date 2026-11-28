@@ -1,6 +1,7 @@
 import {useEffect,useState,type ReactNode} from 'react';
 import {RULES,SOURCES,BRACKETS,type YA,type Status} from './lib/rules';
 import {estimateCPF,nonneg} from './lib/cpf';
+import {resolveSalary} from './lib/income';
 import {earnedRelief,estimateTax,taxBreakdown} from './lib/tax';
 import logo from './logo/tax-calculator.png';
 import youthMoneyMojoLogo from './logo/YouMoJo-BlackBG.png';
@@ -30,6 +31,7 @@ const monthNames=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','N
 const blankParent:Parent={eligible:false,disability:false,liveTogether:false,share:100};
 export default function App(){
  const [ya,setYa]=useState<YA>(2027),[salary,setSalary]=useState(0),[months,setMonths]=useState(12),[age,setAge]=useState(25),[status,setStatus]=useState<Status>('full');
+ const [annualMode,setAnnualMode]=useState(false),[annualSalary,setAnnualSalary]=useState(0),[annualMonths,setAnnualMonths]=useState(12);
  const [monthlyMode,setMonthlyMode]=useState(false),[monthlyInitialized,setMonthlyInitialized]=useState(false),[monthlySalaries,setMonthlySalaries]=useState<number[]>(Array(12).fill(0)),[exportError,setExportError]=useState(''),[exporting,setExporting]=useState(false);
  const [preparedWorkbook,setPreparedWorkbook]=useState<{url:string;name:string;snapshot:string}|null>(null);
  useEffect(()=>()=>{if(preparedWorkbook)URL.revokeObjectURL(preparedWorkbook.url)},[preparedWorkbook]);
@@ -42,10 +44,32 @@ export default function App(){
  const [selfPlan,setSelfPlan]=useState(0),[familyPlan,setFamilyPlan]=useState(0),[srsPlan,setSrsPlan]=useState(0);
  const on=(key:string)=>!!enabled[key],toggle=(key:string,v:boolean)=>setEnabled(old=>({...old,[key]:v}));
  const resetCpf=()=>{setCpfOverride(null);setEditCpf(false)};
- const changeBonusMode=(mode:'months'|'amount')=>{if(mode===bonusMode)return;if(mode==='months'&&!salary)return;setBonus(mode==='amount'?bonus*salary:bonus/salary);setBonusMode(mode);resetCpf()};
- const annualBonus=bonusMode==='months'?bonus*salary:bonus;
- const employment=(monthlyMode?monthlySalaries.reduce((sum,v)=>sum+v,0):salary*months)+annualBonus;
- const cpf=estimateCPF({ya,age,status,salary,months,bonus:annualBonus,override:cpfOverride,monthlySalaries:monthlyMode?monthlySalaries:undefined});
+ const salaryInput={annualMode,annualSalary,annualMonths,salary,months,monthlyMode,monthlySalaries};
+ const income=resolveSalary(salaryInput);
+ const referenceSalary=income.referenceSalary;
+ const annualBonus=bonusMode==='months'?bonus*referenceSalary:bonus;
+ const changeBonusMode=(mode:'months'|'amount')=>{if(mode===bonusMode)return;if(mode==='months'&&!referenceSalary)return;setBonus(mode==='amount'?annualBonus:bonus/referenceSalary);setBonusMode(mode);resetCpf()};
+ const changeIncomeMode=(annual:boolean)=>{
+  if(annual===annualMode)return;
+  const monthly=resolveSalary({...salaryInput,annualMode:false});
+  let nextReference:number;
+  if(annual){
+   const nextMonths=Math.max(1,monthly.months);
+   setAnnualSalary(monthly.regularIncome);setAnnualMonths(nextMonths);
+   nextReference=monthly.regularIncome/nextMonths;
+  }else if(annualSalary===monthly.regularIncome&&annualMonths===Math.max(1,monthly.months)){
+   // Restore the previous monthly breakdown if annual salary and months were unchanged.
+   nextReference=monthly.referenceSalary;
+  }else{
+   nextReference=annualSalary/annualMonths;
+   setSalary(nextReference);setMonths(annualMonths);setMonthlyMode(false);setMonthlyInitialized(false);
+  }
+  // Preserve bonus dollars when the reference salary changes.
+  if(bonusMode==='months'&&bonus!==0&&nextReference!==referenceSalary){setBonus(annualBonus);setBonusMode('amount')}
+  setAnnualMode(annual);resetCpf();
+ };
+ const employment=income.regularIncome+annualBonus;
+ const cpf=estimateCPF({ya,age,status,salary:referenceSalary,months:income.months,bonus:annualBonus,override:cpfOverride,monthlySalaries:income.monthlySalaries});
  const earned=earnedRelief(employment,age,disability);
  const self=on('topup')&&status!=='foreign'?cap(selfPaid,8000):0,family=on('topup')&&status!=='foreign'?cap(familyPaid,8000):0,srs=on('srs')?cap(srsPaid,srsLimit(status)):0;
  const reliefItems=[
@@ -72,15 +96,15 @@ export default function App(){
  const setParent=(i:number,p:Partial<Parent>)=>setParents(old=>old.map((v,j)=>i===j?{...v,...p}:v));
  const selectedCount=Object.values(enabled).filter(Boolean).length;
  const canReachNext=nextRelief>0&&plan.used+nextRelief<=plan.capacity;
- const exportSnapshot=JSON.stringify({ya,salary,months,age,status,resident,bonusMode,bonus,cpfOverride,disability,enabled,ns,parents,spouseOK,spouseDisabled,childCount,disabledChildren,childShare,selfPaid,familyPaid,srsPaid,donations,otherIncome,otherRelief,rebates,monthlyMode,monthlySalaries,selfPlan,familyPlan,srsPlan});
+ const exportSnapshot=JSON.stringify({ya,salary,months,annualMode,annualSalary,annualMonths,age,status,resident,bonusMode,bonus,cpfOverride,disability,enabled,ns,parents,spouseOK,spouseDisabled,childCount,disabledChildren,childShare,selfPaid,familyPaid,srsPaid,donations,otherIncome,otherRelief,rebates,monthlyMode,monthlySalaries,selfPlan,familyPlan,srsPlan});
  function chooseTarget(){let left=plan.used+nextRelief;const a=Math.min(left,selfMax);left-=a;const b=Math.min(left,familyMax);left-=b;setSelfPlan(a);setFamilyPlan(b);setSrsPlan(Math.min(left,srsMax))}
  async function downloadPrefilled(){
   setExportError('');setExporting(true);
   try{
    const details:WorkbookDetails['details']=[
     ['Assessment year',ya],['Income year',RULES[ya].year],['Tax resident',resident?'Yes':'No'],['CPF profile',status],['Age at year end',age],
-    ['Monthly salary input mode',monthlyMode?'Individual months':'Same each month'],['Reference monthly salary',salary],['Months employed (same salary mode)',months],
-    ...monthNames.map((month,i):[string,string|number]=>[month+' salary',monthlyMode?monthlySalaries[i]:'Not specified']),
+    ['Salary input mode',annualMode?'Annual salary':monthlyMode?'Individual months':'Monthly salary'],['Gross annual salary (excluding bonus)',income.regularIncome],['Reference monthly salary',referenceSalary],['Months employed',income.months],
+    ...monthNames.map((month,i):[string,string|number]=>[month+' salary',income.monthlySalaries?income.monthlySalaries[i]:'Not specified']),
     ['Bonus input unit',bonusMode],['Bonus input',bonus],['Annual bonus',annualBonus],['Annual employment income',employment],
     ['Employee CPF relief',cpf.amount??0],['CPF amount source',cpfOverride===null?'Automatic estimate':'User override'],['Disability earned income relief',disability?'Yes':'No'],['Earned income relief',earned],
     ['NS relief enabled',on('ns')?'Yes':'No'],['NS category',ns],['NS relief',reliefItems[2].amount],
@@ -103,10 +127,11 @@ export default function App(){
  <main><div className="hero"><div className="eyebrow">SINGAPORE PERSONAL FINANCE / TAX</div><h1>Singapore income tax<br/><em>relief calculator.</em></h1><p>Estimate your income tax, discover reliefs and compare ways to save. No sign-up, no financial data collected.</p><div className="year-row"><label>Year of Assessment <select value={ya} onChange={e=>{setYa(Number(e.target.value) as YA);resetCpf();setSelfPlan(0);setFamilyPlan(0);setSrsPlan(0)}}><option value={2027}>YA 2027</option><option value={2026}>YA 2026</option></select></label><span>Income earned in {RULES[ya].year}</span></div></div>
  <div className="layout"><div className="column">
  <Section num="01" title="Your income"><p className="muted">Start with your gross pay, before CPF deductions.</p><div className="section-grid"><div>
- <Money label={monthlyMode?"Reference monthly salary (used for bonus months)":"Monthly gross salary"} value={salary} onChange={v=>{setSalary(v);resetCpf()}}/>
- <div className="field"><div className="labelrow"><span>Annual bonus (including AWS)</span><div className="pill" role="group" aria-label="Bonus input unit"><button aria-pressed={bonusMode==='months'} disabled={bonusMode==='amount'&&!salary} onClick={()=>changeBonusMode('months')}>Months</button><button aria-pressed={bonusMode==='amount'} onClick={()=>changeBonusMode('amount')}>S$</button></div></div><div className="number"><span>{bonusMode==='months'?'mo.':'$'}</span><input aria-label="Annual bonus" type="number" min={0} step="any" value={bonus||''} placeholder="0" onChange={e=>{setBonus(n(e.target.value));resetCpf()}}/></div><small>Estimated bonus: {fmt(annualBonus)}</small></div>
- {!monthlyMode&&<label className="field">Months employed<input type="number" min={0} max={12} value={months} onChange={e=>{setMonths(Math.floor(cap(n(e.target.value),12)));resetCpf()}}/></label>}
- <details><summary>Monthly salary settings <span>Optional</span></summary><Toggle label="Enter a different salary for each month?" checked={monthlyMode} onChange={v=>{if(v&&!monthlyInitialized){setMonthlySalaries(monthNames.map((_,i)=>i<months?salary:0));setMonthlyInitialized(true)}setMonthlyMode(v);resetCpf()}}/>{monthlyMode&&<><small>Enter gross salary for each month; use $0 for months without employment. Bonus months use the reference monthly salary above.</small><div className="month-grid">{monthNames.map((month,i)=><Money key={month} label={month} value={monthlySalaries[i]} onChange={v=>{setMonthlySalaries(old=>old.map((w,j)=>j===i?v:w));resetCpf()}}/>)}</div></>}</details></div><div>
+ <div className="field"><div className="labelrow"><span>Salary input</span><div className="pill" role="group" aria-label="Salary input frequency"><button type="button" aria-pressed={!annualMode} onClick={()=>changeIncomeMode(false)}>Monthly</button><button type="button" aria-pressed={annualMode} onClick={()=>changeIncomeMode(true)}>Annual</button></div></div></div>
+ {annualMode?<Money label="Annual gross salary (excluding bonus)" value={annualSalary} step={0.01} onChange={v=>{setAnnualSalary(v);resetCpf()}} hint="Enter total salary earned during the income year before employee CPF. Enter AWS and bonuses separately."/>:<Money label={monthlyMode?"Reference monthly salary (used for bonus months)":"Monthly gross salary"} value={salary} step={0.01} onChange={v=>{setSalary(v);resetCpf()}}/>}
+ <div className="field"><div className="labelrow"><span>Annual bonus (including AWS)</span><div className="pill" role="group" aria-label="Bonus input unit"><button aria-pressed={bonusMode==='months'} disabled={bonusMode==='amount'&&!referenceSalary} onClick={()=>changeBonusMode('months')}>Months</button><button aria-pressed={bonusMode==='amount'} onClick={()=>changeBonusMode('amount')}>S$</button></div></div><div className="number"><span>{bonusMode==='months'?'mo.':'$'}</span><input aria-label="Annual bonus" type="number" min={0} step="any" value={bonus||''} placeholder="0" onChange={e=>{setBonus(n(e.target.value));resetCpf()}}/></div><small>Estimated bonus: {fmt(annualBonus)}</small></div>
+ {annualMode?<><label className="field">Months employed<input type="number" min={1} max={12} value={annualMonths} onChange={e=>{setAnnualMonths(Math.max(1,Math.floor(cap(n(e.target.value),12))));resetCpf()}}/><small>Estimated monthly salary: {fmt(referenceSalary)}. Used for CPF and bonus months. Annual salary is not multiplied by months employed.</small></label><small>CPF assumes equal pay across these months. Use Monthly mode with individual months or enter your actual eligible CPF if pay varies. Editing annual salary or months and switching back converts the figures to a constant monthly salary.</small></>:!monthlyMode&&<label className="field">Months employed<input type="number" min={0} max={12} value={months} onChange={e=>{setMonths(Math.floor(cap(n(e.target.value),12)));resetCpf()}}/></label>}
+ {!annualMode&&<details><summary>Monthly salary settings <span>Optional</span></summary><Toggle label="Enter a different salary for each month?" checked={monthlyMode} onChange={v=>{if(v&&!monthlyInitialized){setMonthlySalaries(monthNames.map((_,i)=>i<months?salary:0));setMonthlyInitialized(true)}setMonthlyMode(v);resetCpf()}}/>{monthlyMode&&<><small>Enter gross salary for each month; use $0 for months without employment. Bonus months use the reference monthly salary above.</small><div className="month-grid">{monthNames.map((month,i)=><Money key={month} label={month} value={monthlySalaries[i]} onChange={v=>{setMonthlySalaries(old=>old.map((w,j)=>j===i?v:w));resetCpf()}}/>)}</div></>}</details>}</div><div>
  <label className="field">Age at 31 Dec {RULES[ya].year}<input type="number" min={0} max={120} value={age} onChange={e=>{setAge(Math.floor(cap(n(e.target.value),120)));resetCpf()}}/></label>
  <label className="field">CPF contribution profile<select value={status} onChange={e=>{setStatus(e.target.value as Status);resetCpf();setSelfPlan(0);setFamilyPlan(0);setSrsPlan(0)}}><option value="full">Citizen / PR on full rates</option><option value="pr1">PR in first year — graduated rates</option><option value="pr2">PR in second year — graduated rates</option><option value="foreign">Foreigner (no compulsory CPF)</option></select></label>
  <Toggle label="Singapore tax resident for this YA?" checked={resident} onChange={setResident}/>

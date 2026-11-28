@@ -7,7 +7,7 @@ export function taxBreakdown(income:number){
   return {min,max,rate,amount,tax:amount*rate};
  });
 }
-export function tax(income:number){return taxBreakdown(income).reduce((sum,b)=>sum+b.tax,0)}
+export function tax(income:number){return Math.round(taxBreakdown(income).reduce((sum,b)=>sum+b.tax,0)*100)/100}
 export function earnedRelief(earned:number,age:number,disability=false){
  const max=disability?(age<55?4000:age<60?10000:12000):(age<55?1000:age<60?6000:8000);
  return Math.min(nonneg(earned),max);

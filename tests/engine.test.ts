@@ -11,3 +11,9 @@ test('earned relief age boundaries and income cap',()=>{assert.equal(earnedRelie
 test('personal cap separate from donation deduction',()=>{const x=estimateTax(150000,90000,1000);assert.equal(x.allowed,80000);assert.equal(x.chargeable,67500);assert.equal(x.deduction,2500)});
 test('guided reliefs',()=>{assert.equal(parentRelief({eligible:true,disability:false,liveTogether:true,share:50}),4500);assert.equal(nsRelief('keyYes'),5000)});
 test('optimizer respects capacity and relief cap',()=>{const p={chargeable:84600,headroom:4600,rebates:0,self:8000,family:0,srs:0,selfMax:8000,familyMax:0,srsMax:15300};const x=simulate(p);assert.equal(x.target,4600);assert.equal(x.used,4600);assert.equal(x.saved,529);assert.equal(x.after,3350)});
+test('monthly salary CPF applies each monthly ceiling and puts bonus in last employed month',()=>{
+ const x=estimateCPF({ya:2026,age:30,status:'full',salary:0,months:12,bonus:5000,override:null,monthlySalaries:[5000,5000,9000,9000,0,0,0,0,0,0,0,0]});
+ assert.equal(x.ordinary,24800);assert.equal(x.additional,5000);assert.equal(x.amount,5960);
+ const low=estimateCPF({ya:2026,age:30,status:'full',salary:0,months:12,bonus:100,override:null,monthlySalaries:[600,0,0,0,0,0,0,0,0,0,0,0]});
+ assert.equal(low.amount,120);
+});

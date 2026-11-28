@@ -1,4 +1,4 @@
-# Singapore Tax Optimiser
+# Singapore Income Tax Relief Calculator
 
 Free open-source resident income tax and relief calculator by Youth Money Mojo SG. YA 2027 (2026 income) and YA 2026 (2025 income). Educational estimates only, not affiliated with IRAS or CPF Board.
 

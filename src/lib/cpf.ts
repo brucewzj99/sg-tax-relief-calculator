@@ -3,7 +3,8 @@ export function nonneg(n:number){return Number.isFinite(n)?Math.max(0,n):0}
 export function ageBand(age:number){return age<=55?0:age<=60?1:age<=65?2:age<=70?3:4}
 export function employeeRate(ya:YA,age:number,status:Status){
  if(status==='foreign')return 0;
- if(status==='pr1'||status==='pr2')return null; // actual contributions required for graduated rates / transition years
+ if(status==='pr1')return .05;
+ if(status==='pr2')return [.15,.125,.075,.05,.05][ageBand(age)];
  return RULES[ya].employee[ageBand(age)];
 }
 export function monthlyEmployeeCPF(wage:number,rate:number){

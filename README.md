@@ -11,4 +11,4 @@ Node 22 recommended.
 
 Deploy dist/ to Cloudflare Pages (build command npm run build). No environment variables, backend, accounts or database. All financial inputs stay in browser memory and reset on refresh. No analytics.
 
-See docs/MVP.md and docs/TAX_RULES.md for scope, assumptions and release validation. The official IRAS workbook has not yet been independently reconciled against the implementation. Early PR graduated rates, changing age bands and multiple employers require actual CPF override. Other complex reliefs require verified manual amounts. MIT licence.
+See docs/MVP.md and docs/TAX_RULES.md for scope, assumptions and release validation. The official IRAS workbook has not yet been independently reconciled against the implementation. Graduated PR rates are supported for a constant PR year. Changes in PR status or age band and multiple employers require actual CPF override. Other complex reliefs require verified manual amounts. MIT licence.

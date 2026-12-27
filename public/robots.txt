@@ -1,0 +1,4 @@
+# Site-owned crawl rules. Cloudflare may prepend its managed content signals.
+User-agent: *
+Allow: /
+Sitemap: https://tax-relief.expensetracker.fyi/sitemap.xml
